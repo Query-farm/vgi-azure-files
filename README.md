@@ -1,78 +1,99 @@
-# vgi-azure-files
+<p align="center">
+  <a href="https://query.farm">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://query.farm/media-kit/logo/wordmark-dark.svg">
+      <img src="https://query.farm/media-kit/logo/wordmark-light.svg" alt="Query.Farm" width="300">
+    </picture>
+  </a>
+</p>
+
+<h1 align="center">vgi-azure-files</h1>
+
+<p align="center">
+  <a href="https://github.com/Query-farm/vgi-azure-files/actions/workflows/ci.yml"><img src="https://github.com/Query-farm/vgi-azure-files/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/Query-farm/vgi-azure-files/releases/latest"><img src="https://img.shields.io/github/v/release/Query-farm/vgi-azure-files?sort=semver&color=45632F" alt="Latest release"></a>
+  <a href="https://query.farm/products/orchard/connectors/azure-files/"><img src="https://img.shields.io/badge/docs-Orchard-D9A441" alt="Documentation on Orchard"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+  <a href="https://query.farm/vgi/"><img src="https://query.farm/media-kit/shields/vgi-worker.svg" alt="vgi worker: query.farm" height="20"></a>
+</p>
+
+<p align="center"><b>vgi-azure-files</b> · a <a href="https://query.farm/vgi/">VGI</a> worker by <a href="https://query.farm">Query.Farm</a></p>
 
 A [VGI](https://query.farm) worker (**Microsoft 365 Content Delta**) for DuckDB. Microsoft 365 content as incremental (delta) DuckDB table functions over Microsoft Graph: `drive_items` (OneDrive / SharePoint document-library items, with an opt-in `_download_url` column) and `sharepoint_list_items` (SharePoint list items with their user-defined fields). Each scan returns the items created/updated or removed since the last cursor plus a single marker row (`_row_kind = 'marker'`) whose `_delta_next` holds the `@odata.deltaLink` to persist. Each call covers one drive or list; the caller keeps the `{resourceId -> deltaLink}` map. Call with no `delta_token` for a full sync. A credential-free `content_collections` view is also exposed.
 
-## Executed notebooks
-
-[Build the current file inventory](notebooks/README.md) follows a synthetic paged
-full scan and delta update through the real worker, with SQL checks and size charts.
+<p align="center">
+  <a href="https://query.farm/products/orchard/connectors/azure-files/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://query.farm/media-kit/products/orchard/orchard-banner-dark.png">
+      <img src="https://query.farm/media-kit/products/orchard/orchard-banner-light.png" alt="Documentation and hosting on Orchard: every function and table with runnable examples; run it yourself or let Query.Farm host it" width="640">
+    </picture>
+  </a>
+</p>
 
 ## Quick start
 
-Every [GitHub release](https://github.com/Query-farm/vgi-azure-files/releases) ships a prebuilt worker binary. The `vgi` extension downloads the one for your platform, checks its SHA-256 and caches it, so there is nothing to install besides DuckDB:
-
 ```sql
-INSTALL vgi FROM community;
-LOAD vgi;
+SET allow_extension_repositories = 'allowed';
 
-ATTACH 'azure' AS azure (TYPE vgi, LOCATION 'github-auto://Query-farm/vgi-azure-files@v0.5.0');
+CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm
+    WITH PREFIX 'https://duckdb-extensions.query.farm';
 
--- Bind drive_items and expose its default result columns (credential-free; the 'drive'
--- placeholder satisfies onBind, LIMIT 0 skips the network. Supply a real driveId and
--- attach an azure_graph secret to sync).
-SELECT id, name, size, web_url, last_modified_date_time FROM azure.main.drive_items('placeholder-drive-id') LIMIT 0;
+INSTALL vgi FROM query_farm;
+LOAD vgi FROM query_farm;
 
--- Bind drive_items with include_download_url := true to expose the opt-in _download_url
--- capability column (credential-free; LIMIT 0 skips the network).
-SELECT id, name, _download_url FROM azure.main.drive_items('placeholder-drive-id', include_download_url := true) LIMIT 0;
+ATTACH 'azure' AS azure (
+  TYPE vgi,
+  LOCATION 'github-auto://Query-farm/vgi-azure-files'
+);
+
+-- Bind drive_items and expose its default result columns (credential-free;
+-- the 'drive' placeholder satisfies onBind, LIMIT 0 skips the network.
+-- Supply a real driveId and attach an azure_graph secret to sync).
+SELECT id, name, size, web_url, last_modified_date_time
+FROM azure.main.drive_items('placeholder-drive-id')
+LIMIT 0;
+
+-- Bind drive_items with include_download_url := true to expose the opt-in
+-- _download_url capability column (credential-free; LIMIT 0 skips the
+-- network).
+SELECT id, name, _download_url
+FROM azure.main.drive_items(
+  'placeholder-drive-id',
+  include_download_url := true
+)
+LIMIT 0;
+
+-- Bind sharepoint_list_items and expose its result columns (credential-
+-- free; the 'site'/'list' placeholders satisfy onBind, LIMIT 0 skips the
+-- network. Supply real siteId/listId and attach an azure_graph secret to
+-- sync).
+SELECT id, name, web_url, last_modified_date_time
+FROM azure.main.sharepoint_list_items(
+  'placeholder-site-id',
+  'placeholder-list-id'
+)
+LIMIT 0;
 ```
 
-The examples are credential-free `LIMIT 0` bind probes: they check that each function binds and show its result columns without calling Azure. To pull real rows, create an `azure_graph` secret (see [Credentials](#credentials)) and drop the `LIMIT 0`.
+## Documentation
 
-All the Query Farm Azure workers use the catalog name `azure`. To attach more than one in the same session, give each its own alias (for example `ATTACH 'azure' AS azure_files (...)`) and qualify queries with that alias instead of `azure`.
+- **[Orchard: vgi-azure-files](https://query.farm/products/orchard/connectors/azure-files/)**: every function and table, with examples you can run, and setup for each way to run the worker (release binary, signed Docker image, or your own server).
+- [Catalog reference](https://query.farm/products/orchard/connectors/azure-files/#catalog): the full list of functions and tables with their arguments and columns.
+- [Executed notebooks](notebooks/README.md): worked analyses using the published worker.
+- [What is VGI?](https://query.farm/vgi/): the protocol that connects workers like this one to DuckDB.
 
-Prebuilt binaries cover macOS (Apple silicon), Linux (x86-64 and arm64). `github-auto://` needs an explicit release tag; change `@v0.5.0` to move to a newer release.
-
-### Other ways to run it
-
-- **Docker** (the image bundles the worker; needs a container runtime):
-
-  ```sql
-  ATTACH 'azure' AS azure (TYPE vgi, LOCATION 'docker://ghcr.io/query-farm/vgi-azure-files:0.4.1');
-  ```
-
-- **Manual download.** Download the archive for your platform from the [releases page](https://github.com/Query-farm/vgi-azure-files/releases), verify it against its `.sha256` file (a cosign `.cosign.bundle` is published alongside), unpack it, and set `LOCATION` to the path of the extracted worker executable.
-
-### Build from source
-
-To build and test the worker yourself, see [Development](#development).
-
-## Credentials
-
-Live queries authenticate with an `azure_graph` secret holding app-only Microsoft Entra client credentials for a service principal: `TENANT_ID`, `CLIENT_ID` and `CLIENT_SECRET` (the client secret is redacted when secrets are listed). The worker registers the `azure_graph` secret type when it is attached, so create the secret after the `ATTACH`:
-
-```sql
-ATTACH 'azure' AS azure (TYPE vgi, LOCATION 'github-auto://Query-farm/vgi-azure-files@v0.5.0');
-CREATE SECRET azure_sp (TYPE azure_graph, TENANT_ID '<tenant-guid>', CLIENT_ID '<app-guid>', CLIENT_SECRET '<secret>');
-```
-
-For this worker the service principal needs Microsoft Graph application read permission for the resources being queried (for example `Sites.Selected`, `Sites.Read.All` or `Files.Read.All`).
+<p align="center">
+  <a href="https://query.farm/vgi/"><img src="https://query.farm/media-kit/products/vgi/vgi-logo.png" alt="VGI: Vector Gateway Interface" width="160"></a>
+</p>
 
 ## Development
 
-Requires [Bun](https://bun.sh). `bun install` also fetches the shared `@vgi-azure/graph-core` package from GitHub.
-
-```bash
-bun install && bun test
-bun run typecheck
-```
-
-To attach a local checkout, point `LOCATION` at the launch wrapper:
-
-```sql
-ATTACH 'azure' AS azure (TYPE vgi, LOCATION '/path/to/vgi-azure-files/bin/vgi-azure-files-worker');
+```sh
+make check   # everything CI runs: lint, unit tests, SQL tests, metadata lint
 ```
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). Written by [Query.Farm](https://query.farm).
+
+Copyright 2026 Query Farm LLC - https://query.farm
